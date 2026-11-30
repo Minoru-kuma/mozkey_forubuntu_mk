@@ -1132,3 +1132,13 @@ FocusInが自動投入するmode設定が先頭にあるため、単なるphysic
 旧対象 `aef66a6d2` の[フルCI](https://github.com/Minoru-kuma/mozkey_forubuntu_mk/actions/runs/44244443575)は再実行でも失敗した。Linux・macOS・Android・Lint・ZenzとWindows x64は成功。Windows ARM64のビルドとテストは、MSVC 14.52のSTLがClang 22以上を要求するためコンパイルで停止した。Binary no-network checkは生成辞書4点の不足でパッケージビルドが止まり、バイナリ検査は未実行だった。
 
 Windows ARM64用LLVMの固定版を22.1.8に更新し、配布元のサイズとSHA-256を照合した。[公式配布ファイル](https://github.com/llvm/llvm-project/releases/expanded_assets/llvmorg-22.1.8)を使用する。Binary no-network checkには通常のWindows CIと同じdaily辞書準備手順をパッケージビルド前に追加した。変更箇所はARM64用アーカイブの定義と辞書準備の1 step。YAML・Python構文、既存の6 workflow呼出し、辞書準備手順の一致、差分を静的検査した。修正の成否は修正後SHAのフルCIで判定する。
+
+## 2026-11-30 Windows CIの再検証
+
+修正後の `732215901` で起動した[フルCI #7](https://github.com/Minoru-kuma/mozkey_forubuntu_mk/actions/runs/46340529780)では、Windows本体の失敗が2件から6件へ増えた。依存ジョブのスキップは前回と同じ5件。Linux・macOS・Android・Lint・Zenzは成功した。
+
+- x64 build/test、universal build、ARM64 lifecycle baseline、別枠のOffline config testsは、MSVC 14.52のSTLによるClang 22以上の要求で停止した。これら5件は前回成功していた。[x64のコンパイルログ](https://github.com/Minoru-kuma/mozkey_forubuntu_mk/actions/runs/46340529780/job/141591564159)
+- ARM64 build/testはClang 22の組み込みヘッダーをBazelが外部の絶対パスと判定して停止した。[ARM64のコンパイルログ](https://github.com/Minoru-kuma/mozkey_forubuntu_mk/actions/runs/46340529780/job/141591564133)
+- Binary no-network checkではdaily辞書準備が成功した。パッケージビルド以降の検査結果は別途判定する。[ジョブ詳細](https://github.com/Minoru-kuma/mozkey_forubuntu_mk/actions/runs/46340529780/job/141590870695)
+
+x64用LLVMも公式の22.1.8へ更新し、rules_cc 0.2.17のWindows設定では、実際に使うclang-clの `-print-resource-dir` 出力から組み込みincludeを登録するようにした。既存のBazel 9.0.2でダウンロードを無効にしてパッチ適用とrules_ccの読み込みを確認した。Windows実行の合否は次の対象SHAで判定する。

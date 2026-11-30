@@ -1,6 +1,63 @@
 --- cc/private/toolchain/windows_cc_configure.bzl
 +++ cc/private/toolchain/windows_cc_configure.bzl
-@@ -920,11 +920,13 @@ def configure_windows_toolchain(repository_ctx):
+@@ -613,26 +613,16 @@
+
+     return missing_tools
+
+-def _get_clang_version(repository_ctx, clang_cl):
+-    result = repository_ctx.execute([clang_cl, "-v"])
+-    first_line = result.stderr.strip().splitlines()[0].strip()
+-
+-    # The first line of stderr should look like "[vendor ]clang version X.X.X"
+-    if result.return_code != 0 or first_line.find("clang version ") == -1:
+-        auto_configure_fail("Failed to get clang version by running \"%s -v\"" % clang_cl)
+-    return first_line.split(" ")[-1]
+-
+-def _get_clang_dir(repository_ctx, llvm_path, clang_version):
+-    """Get the clang installation directory."""
+-
+-    # The clang_version string format is "X.X.X"
+-    clang_dir = llvm_path + "\\lib\\clang\\" + clang_version
+-    if repository_ctx.path(clang_dir).exists:
+-        return clang_dir
+-
+-    # Clang 16 changed the install path to use just the major number.
+-    clang_major_version = clang_version.split(".")[0]
+-    return llvm_path + "\\lib\\clang\\" + clang_major_version
++def _get_clang_dir(repository_ctx, clang_cl):
++    """Query the compiler's resource directory rather than infer its layout."""
++    result = repository_ctx.execute([clang_cl, "-print-resource-dir"])
++    resource_dir = result.stdout.strip()
++    if result.return_code != 0 or not resource_dir or "\n" in resource_dir or "\r" in resource_dir:
++        auto_configure_fail("Failed to get the Clang resource directory from %s: %s" % (clang_cl, result.stderr))
++    clang_dir = str(repository_ctx.path(resource_dir)).replace("/", "\\")
++    if not repository_ctx.path(clang_dir + "\\include").exists:
++        auto_configure_fail("Clang resource include directory does not exist: %s" % clang_dir)
++    return clang_dir
+
+ def _get_msys_mingw_vars(repository_ctx):
+     """Get the variables we need to populate the msys/mingw toolchains."""
+@@ -726,8 +716,7 @@
+         if path:
+             escaped_cxx_include_directories.append("\"%s\"" % path)
+     if llvm_path:
+-        clang_version = _get_clang_version(repository_ctx, build_tools["CL"])
+-        clang_dir = _get_clang_dir(repository_ctx, llvm_path, clang_version)
++        clang_dir = _get_clang_dir(repository_ctx, build_tools["CL"])
+         clang_include_path = (clang_dir + "\\include").replace("\\", "\\\\")
+         escaped_cxx_include_directories.append("\"%s\"" % clang_include_path)
+         clang_lib_path = (clang_dir + "\\lib\\windows").replace("\\", "\\\\")
+@@ -812,8 +801,7 @@
+     lld_link_path = find_llvm_tool(repository_ctx, llvm_path, "lld-link.exe")
+     llvm_lib_path = find_llvm_tool(repository_ctx, llvm_path, "llvm-lib.exe")
+
+-    clang_version = _get_clang_version(repository_ctx, clang_cl_path)
+-    clang_dir = _get_clang_dir(repository_ctx, llvm_path, clang_version)
++    clang_dir = _get_clang_dir(repository_ctx, clang_cl_path)
+     clang_include_path = (clang_dir + "\\include").replace("\\", "\\\\")
+     clang_lib_path = (clang_dir + "\\lib\\windows").replace("\\", "\\\\")
+
+@@ -920,11 +908,13 @@
 
      template_vars = dict()
      msvc_vars_x64 = _get_msvc_vars(repository_ctx, paths, "x64")
