@@ -41,8 +41,10 @@ GGUF model. The scorer-to-runtime transport is localhost-only and must be bound
 to `127.0.0.1`.
 
 The Zenz localhost transport must not rely on a fixed public-facing endpoint.
-The scorer chooses a random high port for `llama-server.exe` and protects
-completion requests with a random API key. Generated port and API key values
+The Windows scorer launches `llama-server.exe` with `--host 127.0.0.1 --port 0`.
+Windows assigns the port when the child binds. The scorer reads the listener
+announcement from that child's private output pipe, then probes the reported
+loopback endpoint with a random API key before accepting completion requests. Generated port and API key values
 must not be written to DebugView logs.
 
 The API key is a defense-in-depth measure for stale, accidental, or mismatched

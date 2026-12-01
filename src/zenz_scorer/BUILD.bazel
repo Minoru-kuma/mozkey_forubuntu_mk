@@ -19,6 +19,17 @@ mozc_cc_test(
     deps = ["//testing:gunit_main"],
 )
 
+mozc_cc_test(
+    name = "windows_listener_announcement_test",
+    size = "small",
+    srcs = [
+        "windows_listener_announcement.h",
+        "windows_listener_announcement_test.cc",
+    ],
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = ["//testing:gunit_main"],
+)
+
 mozc_cc_library(
     name = "llama_http_client",
     srcs = ["llama_http_client.cc"],
@@ -163,6 +174,7 @@ mozc_cc_binary(
         "@platforms//os:windows": [
             "main.cc",
             "synchronous_io_deadline.h",
+            "windows_listener_announcement.h",
         ],
         "//conditions:default": [],
     }),
@@ -171,7 +183,6 @@ mozc_cc_binary(
             "Advapi32.lib",
             "Bcrypt.lib",
             "Winhttp.lib",
-            "Ws2_32.lib",
         ],
         "//conditions:default": [],
     }),

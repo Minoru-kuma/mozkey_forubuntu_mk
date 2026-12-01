@@ -1142,3 +1142,17 @@ Windows ARM64用LLVMの固定版を22.1.8に更新し、配布元のサイズと
 - Binary no-network checkではdaily辞書準備が成功した。パッケージビルド以降の検査結果は別途判定する。[ジョブ詳細](https://github.com/Minoru-kuma/mozkey_forubuntu_mk/actions/runs/46340529780/job/141590870695)
 
 x64用LLVMも公式の22.1.8へ更新し、rules_cc 0.2.17のWindows設定では、実際に使うclang-clの `-print-resource-dir` 出力から組み込みincludeを登録するようにした。既存のBazel 9.0.2でダウンロードを無効にしてパッチ適用とrules_ccの読み込みを確認した。Windows実行の合否は次の対象SHAで判定する。
+
+## 2026-12-01 Windows scorer のオフライン検査
+
+調査基点は `feat/ubuntu-phase2a` の `b90b4b974`、比較元は `origin/main` の `b489fca15`。[フルCI #7の検査ログ](https://github.com/Minoru-kuma/mozkey_forubuntu_mk/actions/runs/46340529780/job/141590870695)で、辞書準備とパッケージビルドの成功後、scorer の `ws2_32.dll` import で停止したことを確認した。
+
+Windows scorer は子の llama-server に `--host 127.0.0.1 --port 0` を渡す。子自身が確保したポートを、その起動専用の匿名パイプから読み取り、期限内に認証付き probe が成功して子の生存を確認したときに利用可能とする。親での Winsock 初期化・仮 bind・リンクを削除した。生成ポートをログに出さず、WinHTTP の自動リダイレクトも無効にした。固定版の待受通知の形式を使うため、llama.cpp 更新時は起動試験も必要。[ポート確保](https://github.com/ggml-org/llama.cpp/blob/620d2225cc436ab0b001e3200e590e3b286ef9ab/tools/server/server-http.cpp)・[通知の出力](https://github.com/ggml-org/llama.cpp/blob/620d2225cc436ab0b001e3200e590e3b286ef9ab/tools/server/server.cpp)
+
+| 検証 | 結果 |
+|---|---|
+| 修正前の Windows x64 scorer をクロスビルドして既存の import 検査を実行 | CI と同じ `ws2_32.dll` 違反で失敗 |
+| 修正後の Windows x64 / ARM64 scorer を同じツールでビルドし、両 PE に既存の import・文字列検査を実行 | 両方とも成功。ソース検査・runtime lock 照合も成功 |
+| 待受通知パーサーの GoogleTest をホストで実行 | 2件成功。CRLF の全分割位置、別アドレス、範囲外のポート、末尾の混入文字、過長行からの復帰を確認 |
+
+クロスビルドには一時領域の LLVM-MinGW 20261117 UCRT 版を使用した（取得 84,103,316 bytes、配布 SHA-256 照合済み）。検査ルール・CI 定義・Ubuntu 用コードの変更はない。Windows 上の MSVC/Bazel ビルド、インストーラー内の PE、scorer と同梱 runtime の起動・推論は最終 SHA の手動フル CI で判定する。2A の完了条件は同一 SHA の全6系統成功。

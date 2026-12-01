@@ -1,9 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
 
-// Windows SDK headers require Winsock and Windows types before bcrypt/sddl.
+// Windows SDK headers require Windows types before bcrypt/sddl.
 // clang-format off
-#include <winsock2.h>
-#include <ws2tcpip.h>
 #include <windows.h>
 #include <bcrypt.h>
 #include <sddl.h>
@@ -18,19 +16,22 @@
 #include <cstdlib>
 #include <iostream>
 #include <limits>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "zenz/zenz_wire_protocol.h"
 #include "zenz_scorer/synchronous_io_deadline.h"
+#include "zenz_scorer/windows_listener_announcement.h"
 
 #pragma comment(lib, "Advapi32.lib")
 #pragma comment(lib, "Bcrypt.lib")
 #pragma comment(lib, "Winhttp.lib")
-#pragma comment(lib, "Ws2_32.lib")
 
 namespace {
 
@@ -594,6 +595,9 @@ class ScopedWinHandle {
   ScopedWinHandle(const ScopedWinHandle&) = delete;
   ScopedWinHandle& operator=(const ScopedWinHandle&) = delete;
 
+  ScopedWinHandle(ScopedWinHandle&& other) noexcept
+      : handle_(std::exchange(other.handle_, nullptr)) {}
+
   HANDLE get() const { return handle_; }
 
   void Reset(HANDLE handle = nullptr) {
@@ -954,50 +958,6 @@ BOOL WINAPI ConsoleCtrlHandler(DWORD control_type) {
   }
 }
 
-int FindAvailableLoopbackPort(int* socket_error) {
-  if (socket_error != nullptr) {
-    *socket_error = 0;
-  }
-
-  SOCKET socket_handle = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-  if (socket_handle == INVALID_SOCKET) {
-    if (socket_error != nullptr) {
-      *socket_error = ::WSAGetLastError();
-    }
-    return 0;
-  }
-
-  sockaddr_in address = {};
-  address.sin_family = AF_INET;
-  address.sin_addr.s_addr = ::htonl(INADDR_LOOPBACK);
-  address.sin_port = ::htons(0);
-
-  if (::bind(socket_handle,
-             reinterpret_cast<const sockaddr*>(&address),
-             sizeof(address)) == SOCKET_ERROR) {
-    if (socket_error != nullptr) {
-      *socket_error = ::WSAGetLastError();
-    }
-    ::closesocket(socket_handle);
-    return 0;
-  }
-
-  int address_length = sizeof(address);
-  if (::getsockname(socket_handle,
-                    reinterpret_cast<sockaddr*>(&address),
-                    &address_length) == SOCKET_ERROR) {
-    if (socket_error != nullptr) {
-      *socket_error = ::WSAGetLastError();
-    }
-    ::closesocket(socket_handle);
-    return 0;
-  }
-
-  const int port = static_cast<int>(::ntohs(address.sin_port));
-  ::closesocket(socket_handle);
-  return port;
-}
-
 void RememberLlamaProcess(PROCESS_INFORMATION* process) {
   if (process == nullptr || process->hProcess == nullptr) {
     return;
@@ -1045,7 +1005,7 @@ void RememberLlamaProcess(PROCESS_INFORMATION* process) {
 }
 
 bool LaunchLlamaServer(const Options& options,
-                       int port,
+                       const std::shared_ptr<std::atomic<int>>& announced_port,
                        DWORD* process_id,
                        std::wstring* error) {
   if (process_id != nullptr) {
@@ -1080,42 +1040,103 @@ bool LaunchLlamaServer(const Options& options,
   // growth during continuous IME use. Request-level cache_prompt remains
   // enabled, so the current slot can still reuse common prompt prefixes.
   cmd += L" --cache-ram 0";
-  cmd += L" --host 127.0.0.1 --port ";
-  cmd += std::to_wstring(port);
+  // The child binds its own ephemeral port and reports the listening address.
+  cmd += L" --host 127.0.0.1 --port 0";
+  cmd += L" --log-colors off --no-log-prefix --no-log-timestamps";
+  cmd += L" --no-log-jsonl --log-verbosity 3";
   // The API key is defense-in-depth for accidental or stale localhost servers.
   // It is passed to llama-server via command line because llama-server exposes
   // --api-key.  Do not treat it as a strong same-user secret.
   cmd += L" --api-key ";
   cmd += Utf8ToWide(options.api_key);
 
-  Debug(L"launch llama-server port=" + std::to_wstring(port) +
-        L" api_key_bytes=" + std::to_wstring(options.api_key.size()));
+  Debug(L"launch llama-server port=random api_key_bytes=" +
+        std::to_wstring(options.api_key.size()));
 
   std::vector<wchar_t> cmd_buffer(cmd.begin(), cmd.end());
   cmd_buffer.push_back(L'\0');
 
-  STARTUPINFOW startup = {};
-  startup.cb = sizeof(startup);
-  startup.dwFlags = STARTF_USESHOWWINDOW;
-  startup.wShowWindow = SW_HIDE;
+  SECURITY_ATTRIBUTES inherit = {sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
+  HANDLE read_end = nullptr;
+  HANDLE write_end = nullptr;
+  if (!::CreatePipe(&read_end, &write_end, &inherit, 0)) {
+    *error = L"create_startup_pipe_failed";
+    return false;
+  }
+  ScopedWinHandle reader(read_end);
+  ScopedWinHandle writer(write_end);
+  ScopedWinHandle null_input(::CreateFileW(
+      L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit,
+      OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+  if (null_input.get() == INVALID_HANDLE_VALUE) {
+    *error = L"open_null_input_failed";
+    return false;
+  }
 
+  // Inherit only the standard streams, never the pipe reader or IME handles.
+  SIZE_T size = 0;
+  ::InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+  if (size == 0) {
+    *error = L"size_handle_list_failed";
+    return false;
+  }
+  auto storage = std::make_unique<unsigned char[]>(size);
+  auto* attributes =
+      reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(storage.get());
+  if (!::InitializeProcThreadAttributeList(attributes, 1, 0, &size)) {
+    *error = L"initialize_handle_list_failed";
+    return false;
+  }
+  std::unique_ptr<std::remove_pointer_t<LPPROC_THREAD_ATTRIBUTE_LIST>,
+                  decltype(&::DeleteProcThreadAttributeList)>
+      attribute_guard(attributes, ::DeleteProcThreadAttributeList);
+  HANDLE inherited[] = {writer.get(), null_input.get()};
+  if (!::UpdateProcThreadAttribute(attributes, 0,
+                                   PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                                   inherited, sizeof(inherited), nullptr,
+                                   nullptr)) {
+    *error = L"set_handle_list_failed";
+    return false;
+  }
+
+  STARTUPINFOEXW startup = {};
+  startup.StartupInfo.cb = sizeof(startup);
+  startup.StartupInfo.dwFlags = STARTF_USESHOWWINDOW | STARTF_USESTDHANDLES;
+  startup.StartupInfo.wShowWindow = SW_HIDE;
+  startup.StartupInfo.hStdInput = null_input.get();
+  startup.StartupInfo.hStdOutput = writer.get();
+  startup.StartupInfo.hStdError = writer.get();
+  startup.lpAttributeList = attributes;
   PROCESS_INFORMATION process = {};
-
   const std::wstring work_dir = GetExeDirectory();
 
+  // Keep draining after startup so the child cannot block on a full pipe.
+  // EOF on launch failure or child exit releases the reader and its state.
+  try {
+    std::thread([pipe = std::move(reader), announced_port]() {
+      mozc::zenz::WindowsListenerAnnouncement announcement;
+      char buffer[4096];
+      DWORD bytes = 0;
+      while (::ReadFile(pipe.get(), buffer, sizeof(buffer), &bytes, nullptr) &&
+             bytes != 0) {
+        if (announced_port->load() == 0) {
+          const int port = announcement.Consume(std::string_view(buffer, bytes));
+          if (port != 0) {
+            announced_port->store(port);
+          }
+        }
+      }
+    }).detach();
+  } catch (const std::system_error&) {
+    *error = L"start_pipe_reader_failed";
+    return false;
+  }
+
   if (!CreateProcessW(
-          options.llama_server_path.c_str(),
-          cmd_buffer.data(),
-          nullptr,
-          nullptr,
-          FALSE,
-          CREATE_NO_WINDOW,
-          nullptr,
-          work_dir.c_str(),
-          &startup,
-          &process)) {
-    const DWORD err = GetLastError();
-    *error = L"CreateProcessW failed error=" + std::to_wstring(err);
+          options.llama_server_path.c_str(), cmd_buffer.data(), nullptr,
+          nullptr, TRUE, CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT,
+          nullptr, work_dir.c_str(), &startup.StartupInfo, &process)) {
+    *error = L"CreateProcessW failed error=" + std::to_wstring(GetLastError());
     return false;
   }
 
@@ -1153,6 +1174,15 @@ bool HttpPostCompletion(
 
   if (!session) {
     *debug = "winhttp_open_failed";
+    return false;
+  }
+
+  // An HTTP redirect must never take the authenticated request off loopback.
+  DWORD redirect_policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+  if (!WinHttpSetOption(session, WINHTTP_OPTION_REDIRECT_POLICY,
+                        &redirect_policy, sizeof(redirect_policy))) {
+    WinHttpCloseHandle(session);
+    *debug = "winhttp_redirect_policy_failed";
     return false;
   }
 
@@ -1325,12 +1355,10 @@ bool HttpPostCompletion(
 
 void LogLlamaProcessExit(const wchar_t* prefix,
                          int attempt,
-                         int port,
                          const LlamaProcessSnapshot& snapshot,
                          DWORD elapsed_msec) {
   std::wstring message(prefix);
   message += L" attempt=" + std::to_wstring(attempt);
-  message += L" port=" + std::to_wstring(port);
   message += L" pid=" + std::to_wstring(snapshot.process_id);
   message += L" elapsed_msec=" + std::to_wstring(elapsed_msec);
 
@@ -1365,35 +1393,22 @@ void StartLlamaServerInBackground(const Options& options) {
       g_llama_server_ready = false;
       g_llama_port = 0;
 
-      int socket_error = 0;
-      const int port = FindAvailableLoopbackPort(&socket_error);
-      if (port == 0) {
-        Debug(L"loopback port allocation failed attempt=" +
-              std::to_wstring(attempt) +
-              L" socket_error=" + std::to_wstring(socket_error));
-        continue;
-      }
-
+      auto announced_port = std::make_shared<std::atomic<int>>(0);
       std::wstring launch_error;
       DWORD process_id = 0;
       if (!LaunchLlamaServer(
-              options, port, &process_id, &launch_error)) {
+              options, announced_port, &process_id, &launch_error)) {
         Debug(L"background launch failed attempt=" +
               std::to_wstring(attempt) +
-              L" port=" + std::to_wstring(port) +
               L" error=" + launch_error);
         continue;
       }
 
-      g_llama_port = port;
-
       Debug(L"background launch requested attempt=" +
             std::to_wstring(attempt) +
-            L" port=" + std::to_wstring(port) +
             L" pid=" + std::to_wstring(process_id));
       Debug(L"ready probe started attempt=" +
             std::to_wstring(attempt) +
-            L" port=" + std::to_wstring(port) +
             L" pid=" + std::to_wstring(process_id));
 
       const DWORD launch_start = ::GetTickCount();
@@ -1401,10 +1416,12 @@ void StartLlamaServerInBackground(const Options& options) {
 
       // Model loading + warmup may take several seconds on cold start.
       // This supervisor is intentionally outside Mozc's request path.
-      for (int probe = 0;
-           probe < kLlamaReadyProbeAttempts &&
-           !g_shutdown_requested.load();
-           ++probe) {
+      const auto ready_deadline = Clock::now() + std::chrono::milliseconds(
+          kLlamaReadyProbeAttempts *
+          (kLlamaReadyProbeIntervalMsec + kLlamaReadyProbeHttpTimeoutMsec));
+      int probe = 0;
+      while (probe < kLlamaReadyProbeAttempts &&
+             Clock::now() < ready_deadline && !g_shutdown_requested.load()) {
         std::this_thread::sleep_for(
             std::chrono::milliseconds(kLlamaReadyProbeIntervalMsec));
 
@@ -1413,7 +1430,6 @@ void StartLlamaServerInBackground(const Options& options) {
           LogLlamaProcessExit(
               L"llama-server exited",
               attempt,
-              port,
               snapshot,
               ::GetTickCount() - launch_start);
           CleanupLlamaProcess(
@@ -1422,6 +1438,11 @@ void StartLlamaServerInBackground(const Options& options) {
           g_llama_port = 0;
           process_exited = true;
           break;
+        }
+
+        const int port = announced_port->load();
+        if (port == 0) {
+          continue;
         }
 
         std::string value;
@@ -1439,11 +1460,12 @@ void StartLlamaServerInBackground(const Options& options) {
               GetLlamaProcessSnapshot();
           if (ready_snapshot.has_process &&
               ready_snapshot.running &&
+              ready_snapshot.process_id == process_id &&
               !g_shutdown_requested.load()) {
+            g_llama_port = port;
             g_llama_server_ready = true;
             Debug(L"ready probe succeeded attempt=" +
                   std::to_wstring(attempt) +
-                  L" port=" + std::to_wstring(port) +
                   L" pid=" + std::to_wstring(process_id) +
                   L" waited_msec=" +
                   std::to_wstring(::GetTickCount() - launch_start));
@@ -1454,10 +1476,10 @@ void StartLlamaServerInBackground(const Options& options) {
         if (probe % 10 == 0) {
           Debug(L"ready probe waiting attempt=" +
                 std::to_wstring(attempt) +
-                L" port=" + std::to_wstring(port) +
                 L" pid=" + std::to_wstring(process_id) +
                 L" reason=" + Utf8ToWide(local_debug));
         }
+        ++probe;
       }
 
       if (g_shutdown_requested.load()) {
@@ -1469,7 +1491,6 @@ void StartLlamaServerInBackground(const Options& options) {
       if (!process_exited) {
         Debug(L"ready probe timeout attempt=" +
               std::to_wstring(attempt) +
-              L" port=" + std::to_wstring(port) +
               L" pid=" + std::to_wstring(process_id));
         CleanupLlamaProcess(/*terminate_running_process=*/true);
         g_llama_port = 0;
@@ -1509,7 +1530,6 @@ bool EnsureLlamaServerReadyWithinTimeout(const Options& options,
     LogLlamaProcessExit(
         L"ready llama-server no longer running",
         /*attempt=*/0,
-        active_port,
         snapshot,
         /*elapsed_msec=*/0);
     CleanupLlamaProcess(
@@ -1537,8 +1557,7 @@ bool EnsureLlamaServerReadyWithinTimeout(const Options& options,
         *port = active_port;
         *debug = "server_ready_after_wait";
         Debug(L"server ready wait succeeded waited_msec=" +
-              std::to_wstring(waited) +
-              L" port=" + std::to_wstring(active_port));
+              std::to_wstring(waited));
         return true;
       }
     }
@@ -1684,7 +1703,6 @@ void HandleClient(HANDLE pipe, const Options& options, PipeDeadline deadline) {
       LogLlamaProcessExit(
           L"llama-server exited during completion",
           /*attempt=*/0,
-          port,
           snapshot,
           ::GetTickCount() - start);
       CleanupLlamaProcess(
@@ -1724,7 +1742,7 @@ int RunServer(const Options& options) {
     return 1;
   }
 
-  Debug(L"http_port_mode=os_assigned_loopback");
+  Debug(L"http_port_mode=random");
   Debug(L"api_key_bytes=" + std::to_wstring(options.api_key.size()));
   Debug(L"n_predict=" + std::to_wstring(options.n_predict));
 
@@ -1812,15 +1830,6 @@ int RunServer(const Options& options) {
 int wmain() {
   ::SetConsoleCtrlHandler(ConsoleCtrlHandler, TRUE);
 
-  WSADATA winsock_data = {};
-  const int winsock_result =
-      ::WSAStartup(MAKEWORD(2, 2), &winsock_data);
-  if (winsock_result != 0) {
-    Debug(L"WSAStartup failed error=" +
-          std::to_wstring(winsock_result));
-    return 1;
-  }
-
   HANDLE single_instance_mutex =
       ::CreateMutexW(nullptr, TRUE, kSingleInstanceMutexName);
 
@@ -1828,7 +1837,6 @@ int wmain() {
       ::GetLastError() == ERROR_ALREADY_EXISTS) {
     Debug(L"another scorer instance already exists");
     ::CloseHandle(single_instance_mutex);
-    ::WSACleanup();
     return 0;
   }
 
@@ -1842,6 +1850,5 @@ int wmain() {
     ::CloseHandle(single_instance_mutex);
   }
 
-  ::WSACleanup();
   return result;
 }
