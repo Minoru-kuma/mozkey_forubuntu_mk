@@ -81,7 +81,7 @@ jobs:
         working-directory: .\src
         # This command uses src/third_party_cache as the download cache.
         run: |
-          python build_tools/update_deps.py
+          python ../.github/scripts/install_windows_dependencies.py
 
       - name: Build Qt
         shell: cmd
@@ -196,7 +196,7 @@ jobs:
         working-directory: .\src
         # This command uses src/third_party_cache as the download cache.
         run: |
-          python build_tools/update_deps.py
+          python ../.github/scripts/install_windows_dependencies.py
 
       - name: Build Qt
         shell: cmd
@@ -311,7 +311,7 @@ jobs:
         working-directory: .\src
         # This command uses src/third_party_cache as the download cache.
         run: |
-          python build_tools/update_deps.py
+          python ../.github/scripts/install_windows_dependencies.py
 
       - name: Build Qt
         shell: cmd
@@ -396,15 +396,12 @@ jobs:
           path: src/bazel-bin/win32/installer/Mozc64.msi
           if-no-files-found: warn
 
-  build_arm64_lifecycle_baseline:
+  build_arm64_cross:
     needs: prepare_daily_dictionary
     # https://github.com/actions/runner-images/blob/main/images/windows/Windows2025-Readme.md
     runs-on: windows-2025
     timeout-minutes: 120
 
-    # Preserve the pre-split W2 baseline semantics: prepare the environment
-    # from the current source, run the current ARM64 build once to warm the
-    # same Bazel workspace/output-base, then checkout the immutable baseline.
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -429,7 +426,7 @@ jobs:
         working-directory: .\src
         # This command uses src/third_party_cache as the download cache.
         run: |
-          python build_tools/update_deps.py
+          python ../.github/scripts/install_windows_dependencies.py
 
       - name: Build Qt (arm64)
         shell: cmd
@@ -507,7 +504,7 @@ jobs:
         run: |
           bazelisk build package --config release_build --platforms=//:windows-arm64
 
-      - name: Verify x64-host current ARM64 parity MSI before baseline checkout
+      - name: Verify x64-host current ARM64 parity MSI
         shell: pwsh
         run: |
           Set-StrictMode -Version Latest
@@ -534,58 +531,70 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-      - name: Build W2-predecessor ARM64 lifecycle baseline
+  build_arm64_lifecycle_baseline:
+    needs: prepare_daily_dictionary
+    runs-on: windows-2022
+    timeout-minutes: 120
+    env:
+      BASELINE_SHA: c986db2c611c7255ba92b1d44fc6ac3fb6b098bf
+
+    steps:
+      - name: Checkout W2-predecessor for the upgrade audit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ env.BASELINE_SHA }}
+          persist-credentials: false
+
+      - name: Checkout CI dependency helper
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          path: ci-tools
+          sparse-checkout: .github/scripts/install_windows_dependencies.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Select Visual Studio 2022 with ARM64 tools
         shell: pwsh
         run: |
-          Set-StrictMode -Version Latest
-          $ErrorActionPreference = "Stop"
+          if ((git rev-parse HEAD) -ne $env:BASELINE_SHA) { throw "Baseline checkout mismatch." }
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -version '[17,18)' -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw "Visual Studio 2022 ARM64 cross tools are required." }
+          "BAZEL_VS=$vs" >> $env:GITHUB_ENV
+          "BAZEL_VC=$vs\VC" >> $env:GITHUB_ENV
 
-          $baseline = "c986db2c611c7255ba92b1d44fc6ac3fb6b098bf"
-          $tracked = @(git status --porcelain --untracked-files=no)
-          if ($tracked.Count -ne 0) {
-            throw "Tracked working tree changed during current ARM64 build: $($tracked -join '; ')"
-          }
+      - name: Download daily dictionary
+        uses: actions/download-artifact@v6
+        with:
+          name: daily-dictionary-windows
+          path: .
 
-          # actions/checkout fetches only the triggering commit by default.
-          # Fetch the immutable audited W2-predecessor commit explicitly.
-          git fetch --no-tags --depth=1 origin $baseline
-          if ($LASTEXITCODE -ne 0) {
-            throw "Failed to fetch exact W2-predecessor baseline commit."
-          }
+      - name: Restore baseline dependency archives
+        uses: actions/cache@v5
+        with:
+          path: src/third_party_cache
+          key: baseline-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/build_tools/update_deps.py') }}
 
-          $fetchedBaseline = (git rev-parse FETCH_HEAD).Trim()
-          if ($fetchedBaseline -ne $baseline) {
-            throw "Fetched W2-predecessor baseline mismatch: $fetchedBaseline"
-          }
+      - name: Install dependencies pinned by the baseline
+        working-directory: .\src
+        run: python ../ci-tools/.github/scripts/install_windows_dependencies.py
 
-          git checkout --detach FETCH_HEAD
-          if ($LASTEXITCODE -ne 0) {
-            throw "Failed to checkout fetched W2-predecessor baseline."
-          }
+      - name: Build baseline Qt for ARM64
+        working-directory: .\src
+        shell: cmd
+        run: |
+          python build_tools/build_qt.py --release --confirm_license --target_arch=arm64 || exit /b 1
+          rmdir third_party\qt_src /s /q
 
-          $actual = (git rev-parse HEAD).Trim()
-          if ($actual -ne $baseline) {
-            throw "Baseline checkout mismatch: $actual"
-          }
-
-          Push-Location .\src
-          try {
-            bazelisk build package --config release_build --platforms=//:windows-arm64
-            if ($LASTEXITCODE -ne 0) {
-              throw "W2-predecessor ARM64 baseline build failed."
-            }
-          }
-          finally {
-            Pop-Location
-          }
-
-          $baselineMsi = ".\src\bazel-bin\win32\installer\Mozc64.msi"
-          if (-not (Test-Path $baselineMsi -PathType Leaf)) {
-            throw "Baseline MSI was not produced."
-          }
-
-          Write-Host "Baseline commit = $actual"
-          Write-Host "Baseline MSI SHA256 = $((Get-FileHash $baselineMsi -Algorithm SHA256).Hash)"
+      - name: Build W2-predecessor ARM64 lifecycle baseline
+        working-directory: .\src
+        shell: pwsh
+        run: |
+          bazelisk build package --config release_build --platforms=//:windows-arm64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Write-Host "Baseline commit = $env:BASELINE_SHA"
+          Get-FileHash bazel-bin/win32/installer/Mozc64.msi -Algorithm SHA256
 
       - name: upload Mozc64_arm64 W2-predecessor lifecycle baseline
         uses: actions/upload-artifact@v6
@@ -598,7 +607,7 @@ jobs:
     name: ARM64 cross/native package parity audit
     needs:
       - build_arm64
-      - build_arm64_lifecycle_baseline
+      - build_arm64_cross
     runs-on: windows-11-arm
     timeout-minutes: 20
 
@@ -1721,7 +1730,7 @@ jobs:
         shell: cmd
         working-directory: .\src
         run: |
-          python build_tools/update_deps.py
+          python ../.github/scripts/install_windows_dependencies.py
 
       - name: Build native ARM64 and x64 TIP client smoke helpers
         shell: cmd
@@ -2090,7 +2099,7 @@ jobs:
         working-directory: .\src
         # This command uses src/third_party_cache as the download cache.
         run: |
-          python build_tools/update_deps.py
+          python ../.github/scripts/install_windows_dependencies.py
 
       - name: runtests
         shell: cmd
@@ -2130,7 +2139,7 @@ jobs:
         working-directory: .\src
         # This command uses src/third_party_cache as the download cache.
         run: |
-          python build_tools/update_deps.py
+          python ../.github/scripts/install_windows_dependencies.py
 
       - name: runtests
         shell: cmd
@@ -2162,7 +2171,7 @@ jobs:
         working-directory: .\src
         # This command uses src/third_party_cache as the download cache.
         run: |
-          python build_tools/update_deps.py
+          python ../.github/scripts/install_windows_dependencies.py
 
       - name: Build native ARM64 TSF application-host helper
         shell: pwsh
@@ -2417,4 +2426,4 @@ jobs:
         working-directory: .\src
         # This command uses src/third_party_cache as the download cache.
         run: |
-          python build_tools/update_deps.py --cache_only
+          python ../.github/scripts/install_windows_dependencies.py --cache_only

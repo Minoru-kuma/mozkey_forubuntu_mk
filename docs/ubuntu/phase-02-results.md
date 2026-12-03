@@ -1156,3 +1156,11 @@ Windows scorer は子の llama-server に `--host 127.0.0.1 --port 0` を渡す�
 | 待受通知パーサーの GoogleTest をホストで実行 | 2件成功。CRLF の全分割位置、別アドレス、範囲外のポート、末尾の混入文字、過長行からの復帰を確認 |
 
 クロスビルドには一時領域の LLVM-MinGW 20261117 UCRT 版を使用した（取得 84,103,316 bytes、配布 SHA-256 照合済み）。検査ルール・CI 定義・Ubuntu 用コードの変更はない。Windows 上の MSVC/Bazel ビルド、インストーラー内の PE、scorer と同梱 runtime の起動・推論は最終 SHA の手動フル CI で判定する。2A の完了条件は同一 SHA の全6系統成功。
+
+## 2026-12-03 Windows 旧版比較用 MSI のビルド環境
+
+`cf20e887d` の[フル CI・4回目](https://github.com/Minoru-kuma/mozkey_forubuntu_mk/actions/runs/46572502083/attempts/4)では、現行版の ARM64 ビルド・テスト、インストール済み Zenz 監査、Binary no-network check が成功した。比較用の旧版に切り替えた後のビルドで、Bazel が Clang 22 の標準ヘッダーを外部の絶対パスと判定した。Windows x64 テストには Ninja の署名 URL が期限切れとなった依存取得エラーが残った。[旧版ビルドログ](https://github.com/Minoru-kuma/mozkey_forubuntu_mk/actions/runs/46572502083/job/143975929517)・[依存取得ログ](https://github.com/Minoru-kuma/mozkey_forubuntu_mk/actions/runs/46572502083/job/143975932041)
+
+現行版の x64 ホストからの ARM64 ビルドは windows-2025 で継続する。比較用 MSI は別の windows-2022 ジョブで固定コミット `c986db2c611c7255ba92b1d44fc6ac3fb6b098bf` をチェックアウトし、同コミット指定の LLVM 20.1.1、Visual Studio 2022 の ARM64 クロスツール、同じ run の辞書から生成する。旧版からの更新監査と現行版同士のパッケージ比較は、それぞれが必要とする MSI の生成完了を待つ。[Windows 2022 ランナーの構成](https://github.com/actions/runner-images/blob/main/images/windows/Windows2022-Readme.md)
+
+Windows CI の依存取得では Ninja の固定配布 URL が HTTP 618 を返した場合に限り、新しいリダイレクトで1回再試行する。現行・旧版双方の依存取得コードに模擬応答を与え、x64・ARM64 の再試行、SHA-256 不一致の拒否、404 の即時失敗、検証済みキャッシュの再利用を確認した。workflow の YAML、PowerShell 構文、監査ジョブと成果物の対応も検査した。旧版 MSI を用いた実際の更新試験と x64 のテスト結果は、修正後 SHA の手動フル CI で確認する。

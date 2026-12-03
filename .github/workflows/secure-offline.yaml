@@ -58,7 +58,7 @@ jobs:
         shell: cmd
         working-directory: .\src
         run: |
-          python build_tools/update_deps.py
+          python ../.github/scripts/install_windows_dependencies.py
 
       - name: Run offline config tests
         shell: cmd
@@ -131,7 +131,7 @@ jobs:
         shell: cmd
         working-directory: .\src
         run: |
-          python build_tools/update_deps.py
+          python ../.github/scripts/install_windows_dependencies.py
 
       - name: Build Qt
         shell: cmd
