@@ -29,18 +29,13 @@
 
 #include "session/session_watch_dog.h"
 
-#include <algorithm>
 #include <cstddef>
 #include <memory>
 #include <utility>
-#include <vector>
 
-#include "absl/base/thread_annotations.h"
-#include "absl/log/check.h"
-#include "absl/memory/memory.h"
-#include "absl/synchronization/mutex.h"
-#include "absl/time/clock.h"
+#include "absl/synchronization/notification.h"
 #include "absl/time/time.h"
+#include "base/clock_mock.h"
 #include "base/cpu_stats.h"
 #include "client/client_mock.h"
 #include "testing/gmock.h"
@@ -51,73 +46,56 @@ namespace {
 
 using ::testing::Return;
 
-// Returns the given CPU load values in order.
+// Only the watchdog thread reads these samples. Its sixth call means that
+// the decisions for the first five samples have already completed.
 class TestCPUStats : public CPUStatsInterface {
  public:
-  explicit TestCPUStats(std::vector<float> cpu_loads) {
-    Set(std::move(cpu_loads));
-  }
+  TestCPUStats(float load, absl::Notification& processed)
+      : load_(load), processed_(processed) {}
 
   float GetSystemCPULoad() override {
-    absl::MutexLock lock(mutex_);
-    CHECK_GT(cpu_loads_.size(), 0);
-    float load = cpu_loads_.back();
-    cpu_loads_.pop_back();
-    return load;
+    if (++samples_ <= 5) {
+      return load_;
+    }
+    if (samples_ == 6) {
+      processed_.Notify();
+    }
+    return 1.0f;  // Suppress further cleanups until the watchdog is stopped.
   }
 
-  float GetCurrentProcessCPULoad() override { return 0.0; }
-
-  size_t GetNumberOfProcessors() const override { return size_t{1}; }
-
-  void Set(std::vector<float> cpu_loads) {
-    absl::MutexLock lock(mutex_);
-    cpu_loads_ = std::move(cpu_loads);
-    std::reverse(cpu_loads_.begin(), cpu_loads_.end());
-  }
+  float GetCurrentProcessCPULoad() override { return 0.0f; }
+  size_t GetNumberOfProcessors() const override { return 1; }
 
  private:
-  absl::Mutex mutex_;
-  std::vector<float> cpu_loads_ ABSL_GUARDED_BY(mutex_);
+  float load_;
+  absl::Notification& processed_;
+  int samples_ = 0;
 };
+
+void CheckCleanupCount(float load, int expected_cleanups) {
+  constexpr absl::Duration kInterval = absl::Seconds(1);
+  ScopedClockMock clock(absl::UnixEpoch());
+  clock->AutoAdvance(kInterval);
+  absl::Notification processed;
+  auto client = std::make_unique<client::ClientMock>();
+  EXPECT_CALL(*client, Cleanup()).Times(expected_cleanups);
+  ON_CALL(*client, Cleanup()).WillByDefault(Return(true));
+
+  SessionWatchDog watchdog(kInterval, std::move(client),
+                           std::make_unique<TestCPUStats>(load, processed));
+  EXPECT_EQ(watchdog.interval(), kInterval);
+  EXPECT_TRUE(processed.WaitForNotificationWithTimeout(absl::Seconds(20)))
+      << "Watchdog did not process five CPU samples";
+}
 
 }  // namespace
 
-client::ClientMock* CreateMockClient() {
-  auto* client = new client::ClientMock();
-  EXPECT_CALL(*client, PingServer()).WillRepeatedly(Return(true));
-  ON_CALL(*client, Cleanup()).WillByDefault(Return(true));
-  return client;
-}
-
 TEST(SessionWatchDogTest, SessionWatchDogTest) {
-  constexpr absl::Duration kInterval = absl::Seconds(1);
-  auto* client = CreateMockClient();
-  auto stats = std::make_unique<TestCPUStats>(std::vector<float>(5, 0.0f));
-  EXPECT_CALL(*client, Cleanup()).Times(5);
-
-  SessionWatchDog watchdog(kInterval, absl::WrapUnique(client),
-                           std::move(stats));
-  EXPECT_EQ(watchdog.interval(), kInterval);
-
-  absl::SleepFor(absl::Milliseconds(100));
-  EXPECT_EQ(watchdog.interval(), kInterval);
-
-  absl::SleepFor(absl::Milliseconds(5500));  // 5.5 sec
+  CheckCleanupCount(0.0f, 5);
 }
 
 TEST(SessionWatchDogTest, SessionWatchDogCPUStatsTest) {
-  constexpr absl::Duration kInterval = absl::Seconds(1);
-  auto* client = CreateMockClient();
-  auto* cpu_loads = new TestCPUStats(std::vector<float>(5, 0.8f));
-
-  mozc::SessionWatchDog watchdog(kInterval, absl::WrapUnique(client),
-                                 absl::WrapUnique(cpu_loads));
-  EXPECT_EQ(watchdog.interval(), kInterval);
-
-  absl::SleepFor(absl::Milliseconds(100));
-  EXPECT_EQ(watchdog.interval(), kInterval);
-  absl::SleepFor(absl::Milliseconds(5500));  // 5.5 sec
+  CheckCleanupCount(0.8f, 0);
 }
 
 TEST(SessionWatchDogTest, SessionCanSendCleanupCommandTest) {

@@ -1164,3 +1164,9 @@ Windows scorer は子の llama-server に `--host 127.0.0.1 --port 0` を渡す�
 現行版の x64 ホストからの ARM64 ビルドは windows-2025 で継続する。比較用 MSI は別の windows-2022 ジョブで固定コミット `c986db2c611c7255ba92b1d44fc6ac3fb6b098bf` をチェックアウトし、同コミット指定の LLVM 20.1.1、Visual Studio 2022 の ARM64 クロスツール、同じ run の辞書から生成する。旧版からの更新監査と現行版同士のパッケージ比較は、それぞれが必要とする MSI の生成完了を待つ。[Windows 2022 ランナーの構成](https://github.com/actions/runner-images/blob/main/images/windows/Windows2022-Readme.md)
 
 Windows CI の依存取得では Ninja の固定配布 URL が HTTP 618 を返した場合に限り、新しいリダイレクトで1回再試行する。現行・旧版双方の依存取得コードに模擬応答を与え、x64・ARM64 の再試行、SHA-256 不一致の拒否、404 の即時失敗、検証済みキャッシュの再利用を確認した。workflow の YAML、PowerShell 構文、監査ジョブと成果物の対応も検査した。旧版 MSI を用いた実際の更新試験と x64 のテスト結果は、修正後 SHA の手動フル CI で確認する。
+
+## 2026-12-04 Windows ARM64 の監視テスト
+
+[6baf0c1d7 のフル CI](https://github.com/Minoru-kuma/mozkey_forubuntu_mk/actions/runs/47036078868)で旧版 MSI、更新監査、Windows x64 テストが成功した。ARM64 では 254 テストターゲットを実行し、session_watch_dog_test だけが失敗した。個々のアサーションの出力は残っていない。macOS の cache_deps には GitHub がホストランナーを確保できなかった旨の注記がある。[ARM64 テスト](https://github.com/Minoru-kuma/mozkey_forubuntu_mk/actions/runs/47036078868/job/144013402163)・[macOS ジョブ](https://github.com/Minoru-kuma/mozkey_forubuntu_mk/actions/runs/47036078868/job/144012498529)
+
+テストの固定 sleep と5件で尽きる CPU 負荷データを置き換えた。模擬時計の間隔を固定し、5サンプル処理済みの通知を期限付きで待つ。低負荷は Cleanup 5回、高負荷は0回を検査する。ARM64 の失敗ログを出すため Bazel に --test_output=errors を指定した。ホスト上で依存取得を禁止し jobs=2 で対象を3回実行、すべて成功（各12.1秒）。Windows ARM64 での成否と全6系統の完了は修正後 SHA のフル CI で判定する。
