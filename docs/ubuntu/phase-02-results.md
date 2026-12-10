@@ -1200,4 +1200,12 @@ Windows CI の依存取得では Ninja の固定配布 URL が HTTP 618 を返�
 
 QEMUには共有フォルダ・クリップボード・ホストdisplay・D-Busを渡さず、ゲストの外向き通信を制限し、管理用SSHをホストのループバックに限定した。ゲストに9p・virtiofs・NFS・CIFSマウントは0件。試験中、ホストのHazkey・Fcitx5・個人設定の操作は0件。試験ログと停止済みVMは作業領域の `.local/ubuntu-phase2b/` に保存した。観測値は `vm/observations.jsonl`、GTKの描画記録は `vm/frames.jsonl` にある。
 
-**2Cには進まない。** Wayland・Qtでの実入力、実Hazkeyとの同時ロード、撤去・再導入、反復・障害試験などは今回の範囲外。A8〜A11の全条件の達成判定は保留する。[Phase 2受入条件](phase-02-plan.md)
+**最小スモーク終了時点では2Cを開始しなかった。** Wayland・Qtでの実入力、実Hazkeyとの同時ロード、撤去・再導入、反復・障害試験などは今回の範囲外。A8〜A11の全条件の達成判定は保留する。[Phase 2受入条件](phase-02-plan.md)
+
+## 2026-12-10 Phase 2B完了承認と2C実ホスト試験
+
+ユーザーは2Bを完了とし、実ホストでの2C実行を承認した。2Bで未実施のWayland・Qt実入力、VMでの実Hazkey同時ロード、撤去・再導入、反復・障害試験、物理表示の遅延は未検証として引き継ぐ。A8〜A11の全条件の合格を推定しない。
+
+作業基点は2B結果 `5ad9adde4`、製品は同じ `d30f6e711`。stagingのmanifest SHA-256と全79ファイルを再照合し、ホストの配置先に既存ファイルが0件であることを確認した。実ホストはUbuntu 26.04.1 x86_64、Fcitx5 5.1.19-1、fcitx5-hazkey 0.2.1-1。既存グループの順序は `keyboard-jp`、`hazkey`、既定IMEは `hazkey`。既存のMozkey専用profileディレクトリは空だった。
+
+配置・設定変更前に、Fcitx5設定、Hazkey設定・データ・学習領域、既存Mozkeyディレクトリを私有の退避先へコピーし、通常ファイル91件のSHA-256を原本と照合した。個人データ・ハッシュ一覧はローカルのみ。
