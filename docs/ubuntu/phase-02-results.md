@@ -1170,3 +1170,34 @@ Windows CI の依存取得では Ninja の固定配布 URL が HTTP 618 を返�
 [6baf0c1d7 のフル CI](https://github.com/Minoru-kuma/mozkey_forubuntu_mk/actions/runs/47036078868)で旧版 MSI、更新監査、Windows x64 テストが成功した。ARM64 では 254 テストターゲットを実行し、session_watch_dog_test だけが失敗した。個々のアサーションの出力は残っていない。macOS の cache_deps には GitHub がホストランナーを確保できなかった旨の注記がある。[ARM64 テスト](https://github.com/Minoru-kuma/mozkey_forubuntu_mk/actions/runs/47036078868/job/144013402163)・[macOS ジョブ](https://github.com/Minoru-kuma/mozkey_forubuntu_mk/actions/runs/47036078868/job/144012498529)
 
 テストの固定 sleep と5件で尽きる CPU 負荷データを置き換えた。模擬時計の間隔を固定し、5サンプル処理済みの通知を期限付きで待つ。低負荷は Cleanup 5回、高負荷は0回を検査する。ARM64 の失敗ログを出すため Bazel に --test_output=errors を指定した。ホスト上で依存取得を禁止し jobs=2 で対象を3回実行、すべて成功（各12.1秒）。Windows ARM64 での成否と全6系統の完了は修正後 SHA のフル CI で判定する。
+
+<a id="phase-2b-smoke-20261210"></a>
+
+## 2026-12-10 Phase 2B 最小スモーク
+
+**指定VMのX11・GTK3経路で最小スモーク5項目を確認した。ライブ変換は設定228 msに対して描画まで235.1 ms。重大な製品不具合は観測されず、VMは試験後に正常停止した。**
+
+### 対象と環境
+
+- Phase 2Aの対象は `feat/ubuntu-phase2a` の `d30f6e71169ed54c38b42757f0b47ef5b21039f5`。GitHub Actionsで同一SHAのフルCI（attempt 2、6系統を含む30ジョブ成功）を確認した。調査時の `origin/main` は `b489fca15`。[CI実行結果](https://github.com/Minoru-kuma/mozkey_forubuntu_mk/actions/runs/47278590439/attempts/2)
+- 成功runの公開成果物18件にはFcitx5専用一式がなく、Linuxの `mozc.zip` は通常版server・IBus等の構成だった。ユーザー承認により、同一SHAのclean checkoutで `//unix/fcitx5:stage_inputs` をビルドした（release、`--//:linux_mozkey=true`、jobs=2、外部依存取得禁止）。`stage_phase2a.py` で生成し、転送前とゲスト導入時に79ファイルすべてのSHA-256を照合した。manifestのSHA-256は `4ae10c4849fc8ef6fae0c796caabd1c68b4fae9a3f6196ba1621d000d7ec4e8a`。[公開成果物一覧](https://api.github.com/repos/Minoru-kuma/mozkey_forubuntu_mk/actions/runs/47278590439/artifacts)・[Linuxパッケージ定義](https://github.com/Minoru-kuma/mozkey_forubuntu_mk/blob/d30f6e71169ed54c38b42757f0b47ef5b21039f5/src/unix/BUILD.bazel#L90-L112)
+- 既存VM・対象イメージは見つからず、ホストのKVMは通常ユーザーで利用可能だった。準備時のディスク空き239 GiB、利用可能RAM 3.4 GiB。承認後、作業領域に展開したQEMU 10.2.1で2 vCPU・RAM 2 GiB・12 GiBの仮想ディスクを使用した。公式amd64 cloud image（SHA-256 `28e6cfe70a195c262710462f8047639f7948b48adcb4a3f1417fe1a53850ab6d`）は配布署名と照合した。[Ubuntu公式イメージ](https://cloud-images.ubuntu.com/releases/26.04/release/)
+- ゲスト内でUbuntu 26.04.1 LTS、kernel `7.0.0-44-generic`、x86_64、Fcitx5 `5.1.19-1`、GTK3 `3.24.52-0ubuntu1`、GTK frontend `5.1.6-1`、Xvfb `2:21.1.22-1ubuntu1.3` を確認した。ゲスト用の依存169パッケージ（計101,758,428 bytes）は署名済み索引のSHA-256と照合して転送し、ゲスト内のローカルファイルから導入した。
+
+### 手順と観測結果
+
+ゲストの専用ユーザーで `dbus-run-session` とXvfb（`:72`）を起動し、GTK3の入力欄を2つ表示した。ゲストのFcitx5グループに `keyboard-us` と `mozkey` を置き、`fcitx5 --enable mozkey`、`fcitx5-remote -s mozkey` で選択した。入力はX11 XTESTのキー押下・解放で行った。
+
+| 検証範囲 | 操作と実測 |
+|---|---|
+| 導入・ロード・起動 | ゲストの `/usr` 配下へ配置し、転送元を移動。Fcitx5のログで `Loaded addon mozkey`、プロセスマップで `fcitx5-mozkey.so`、入力時のPID 5569の実体で `/usr/lib/mozkey/mozkey_server` を確認。 |
+| ひらがな・変換・確定・取消 | `ni` →「に」、`nihongo` →「にほんご」。Spaceで「日本語」に変換し、Enterで1回確定した。続く「か」をEscで取り消すと、入力欄には確定済みの「日本語」だけが残った。 |
+| ライブ変換と表示遅延 | ゲストの `conf/mozkey.conf` で `LiveConversion=True`、`LiveDelay=228`。最終キーから追加操作なしで「にほんご」が未確定の「日本語」になり、Enterで確定した。最終キー送出直前から該当文字列を描画したGTKフレームの `after-paint` まで、ゲストの単調時計で **235.1 ms**（1回）。ひらがな「に」は初回 **3.8 ms**、再試験 **4.7 ms**。物理キーボード・モニターでの遅延は未計測。 |
+| 入力欄切替・無効化・終了・復旧 | Tabで2欄目へ移り「か」を確定。1欄目は「日本語」のまま。IMEを無効化して打った `a` は2欄目に直接入った。`fcitx5-remote -e` からFcitx5と専用serverの両終了を検出するまで49.7 ms。同じprofileでFcitx5を再起動し、新しい専用server（PID 5596）で同じGTK入力欄へライブ変換・確定できた。 |
+| 専用profile・IPCとホスト分離 | ゲストの `~/.config/mozkey` は0700、`.session.ipc` は0600。鍵に対応する抽象Unixソケットの待受inodeと、専用server（照合時PID 6602）が開いたFDの一致を確認した。ゲストに設けた模擬Hazkey/Mozcディレクトリの比較ファイルはハッシュ一致、追加ファイル0件。 |
+
+初回は復旧確認の `fcitx5-remote -n` がD-Bus経由で別のFcitx5を自動起動し、Mozkey有効で起動したプロセスがD-Bus名を取得できなかった。試験側の起動待ちをD-Busの `NameHasOwner` に変更し、同一バイナリ・同一profileで上表の復旧とライブ変換を確認した。IPC照合ではプロセス名を表示するツールに依存せず、ゲストの `/proc/net/unix` と専用serverのFDを照合した。
+
+QEMUには共有フォルダ・クリップボード・ホストdisplay・D-Busを渡さず、ゲストの外向き通信を制限し、管理用SSHをホストのループバックに限定した。ゲストに9p・virtiofs・NFS・CIFSマウントは0件。試験中、ホストのHazkey・Fcitx5・個人設定の操作は0件。試験ログと停止済みVMは作業領域の `.local/ubuntu-phase2b/` に保存した。観測値は `vm/observations.jsonl`、GTKの描画記録は `vm/frames.jsonl` にある。
+
+**2Cには進まない。** Wayland・Qtでの実入力、実Hazkeyとの同時ロード、撤去・再導入、反復・障害試験などは今回の範囲外。A8〜A11の全条件の達成判定は保留する。[Phase 2受入条件](phase-02-plan.md)
