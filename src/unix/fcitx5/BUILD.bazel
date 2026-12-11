@@ -428,6 +428,7 @@ mozc_cc_library(
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = [
+        ":i18nwrapper",
         ":async_session",
         "@fcitx5",
     ],
@@ -508,6 +509,7 @@ mozc_cc_library(
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = [
+        ":i18nwrapper",
         ":async_config",
         ":input_pipeline",
         ":input_recovery_cc_proto",

@@ -1,6 +1,7 @@
 // Copyright 2026 Mozkey contributors
 // SPDX-License-Identifier: BSD-3-Clause
 #include "unix/fcitx5/input_pipeline.h"
+#include "unix/fcitx5/i18nwrapper.h"
 #include <algorithm>
 #include <utility>
 
@@ -54,7 +55,7 @@ InputPipeline::InputPipeline(fcitx::EventLoop& loop, std::shared_ptr<RetainedInp
       cancel_(std::move(cancel)), valid_(std::move(valid)), deliver_(std::move(deliver)) {}
 InputPipeline::~InputPipeline() {
   lifetime_.reset();
-  Hold("context-or-addon-destroyed");
+  Hold(N_("context-or-addon-destroyed"));
   InputRetention::ReleaseEmpty(record_);
 }
 void InputPipeline::Hold(std::string reason) {
@@ -66,10 +67,10 @@ void InputPipeline::Hold(std::string reason) {
 }
 bool InputPipeline::Submit(InputFrame frame) {
   if (record_->suspended) return false;
-  if (raw_fallback_ && !UnsentRaw(frame)) { Hold("invalid-raw-fallback-input"); return false; }
+  if (raw_fallback_ && !UnsentRaw(frame)) { Hold(N_("invalid-raw-fallback-input")); return false; }
   if ((frame.request && frame.request->ByteSizeLong() > 1024 * 1024) ||
-      frame.selection_snapshot.size() > 65536) { Hold("input-too-large"); return false; }
-  if (record_->pending.size() >= 16) { Hold("input-queue-full"); return false; }
+      frame.selection_snapshot.size() > 65536) { Hold(N_("input-too-large")); return false; }
+  if (record_->pending.size() >= 16) { Hold(N_("input-queue-full")); return false; }
   record_->pending.push_back(std::move(frame));
   if (!active_) { active_ = true; Schedule(); }
   return true;
@@ -97,7 +98,7 @@ bool InputPipeline::BeginUnsentFallback() {
   ++token_; defer_.reset();
   raw_fallback_ = true; ready_ = true; active_ = true;
   std::erase_if(record_->pending, UnsentInitialMode); // No text and never sent.
-  record_->reason = "initialization-raw-fallback";
+  record_->reason = N_("initialization-raw-fallback");
   auto cancel = cancel_; cancel();
   if (weak.expired()) return true;
   if (record_->suspended) return false;
@@ -124,10 +125,10 @@ void InputPipeline::Next() {
   auto valid = valid_;
   const bool eligible = valid();
   if (weak.expired() || record_->suspended) return;
-  if (!eligible) { Hold("focus-or-epoch-changed"); return; }
+  if (!eligible) { Hold(N_("focus-or-epoch-changed")); return; }
   const auto& physical = record_->pending.front();
   if (physical.physical && !physical.release && forwarded_down_.size() >= 256 &&
-      !forwarded_down_.contains(PhysicalKey(physical))) { Hold("physical-key-ledger-full"); return; }
+      !forwarded_down_.contains(PhysicalKey(physical))) { Hold(N_("physical-key-ledger-full")); return; }
   if (!raw_fallback_ && !record_->pending.front().translated && translate_) {
     auto translate = translate_;
     auto translated = record_->pending.front();
@@ -138,9 +139,9 @@ void InputPipeline::Next() {
     record_->pending.front().translated = true;
   }
   const auto compose = record_->pending.front().compose;
-  if (compose == InputFrame::Compose::Error) { Hold("compose-invalid"); return; }
+  if (compose == InputFrame::Compose::Error) { Hold(N_("compose-invalid")); return; }
   if (compose == InputFrame::Compose::Pending) {
-    if (record_->composing.size() >= 16) { Hold("compose-prefix-full"); return; }
+    if (record_->composing.size() >= 16) { Hold(N_("compose-prefix-full")); return; }
     RecordPhysicalDelivery(record_->pending.front(), false);
     record_->composing.push_back(std::move(record_->pending.front()));
     record_->pending.pop_front(); Schedule(); return;
@@ -149,7 +150,7 @@ void InputPipeline::Next() {
   auto complete = [this, token, weak = std::weak_ptr<int>(lifetime_)](bool ok, commands::Output output) {
     if (weak.expired()) return;
     if (token != token_ || record_->suspended) return;
-    if (!ok) { Hold("rpc-failed"); return; }
+    if (!ok) { Hold(N_("rpc-failed")); return; }
     auto valid = valid_;
     const bool eligible = valid();
     if (weak.expired() || token != token_ || record_->suspended) return;
@@ -158,7 +159,7 @@ void InputPipeline::Next() {
       // longer eligible. It is inspection data, never a reason to replay.
       record_->delivering = std::move(record_->pending.front());
       record_->pending.pop_front(); record_->outcome = std::move(output);
-      Hold("response-after-focus-change"); return;
+      Hold(N_("response-after-focus-change")); return;
     }
     ++token_; // Duplicate callbacks cannot deliver/commit twice.
     auto frame = std::move(record_->pending.front()); record_->pending.pop_front();
@@ -174,7 +175,7 @@ void InputPipeline::Next() {
     // A delivery hook may run a nested loop, submit more keys or destroy us.
     const bool accepted = deliver(std::move(output), forward ? std::optional<InputFrame>(std::move(frame)) : std::nullopt);
     if (weak.expired()) return;
-    if (!accepted) { Hold("delivery-interrupted"); return; }
+    if (!accepted) { Hold(N_("delivery-interrupted")); return; }
     if (record->suspended) return;
     RecordPhysicalDelivery(*record->delivering, raw_forwarded);
     if (record->delivering->compose == InputFrame::Compose::Complete ||
@@ -186,7 +187,7 @@ void InputPipeline::Next() {
     auto send = send_;
     auto input = *record_->pending.front().request;
     const bool accepted = send(std::move(input), std::move(complete));
-    if (!weak.expired() && !accepted && token_ == token) Hold("submission-rejected");
+    if (!weak.expired() && !accepted && token_ == token) Hold(N_("submission-rejected"));
   } else {
     commands::Output output;
     complete(true, std::move(output));

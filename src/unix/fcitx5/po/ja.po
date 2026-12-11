@@ -1,0 +1,211 @@
+# Japanese translations for the Mozkey Fcitx5 frontend.
+msgid ""
+msgstr ""
+"Project-Id-Version: fcitx5-mozkey\n"
+"PO-Revision-Date: 2026-12-11 00:00+0900\n"
+"Language: ja\n"
+"Language-Team: Japanese\n"
+"Last-Translator: Mozkey contributors\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "Direct"
+msgstr "直接入力"
+
+msgid "Hiragana"
+msgstr "ひらがな"
+
+msgid "Full Katakana"
+msgstr "全角カタカナ"
+
+msgid "Half ASCII"
+msgstr "半角英数"
+
+msgid "Full ASCII"
+msgstr "全角英数"
+
+msgid "Half Katakana"
+msgstr "半角カタカナ"
+
+msgid "Always"
+msgstr "常に表示"
+
+msgid "On Focus"
+msgstr "候補を選んだとき"
+
+msgid "Hotkey"
+msgstr "ショートカットキーを押したとき"
+
+msgid "Initial Mode"
+msgstr "初期入力モード"
+
+msgid "Live conversion"
+msgstr "ライブ変換"
+
+msgid "Live conversion delay (ms)"
+msgstr "ライブ変換までの待ち時間（ミリ秒）"
+
+msgid "Vertical candidate list"
+msgstr "候補を縦に並べる"
+
+msgid "Expand Usage (Requires vertical candidate list)"
+msgstr "用例を表示するタイミング（縦並びの候補で有効）"
+
+msgid "Fix embedded preedit cursor at the beginning of the preedit"
+msgstr "未確定文字列のカーソルを先頭に固定する"
+
+msgid "Hotkey to expand usage"
+msgstr "用例を表示するショートカットキー"
+
+#, c-format
+msgid "Press %s to show usages."
+msgstr "%s を押すと用例が表示されます。"
+
+msgid "Press Escape to go back"
+msgstr "Esc キーで戻る"
+
+msgid "Mozkey Settings"
+msgstr "Mozkey メニュー"
+
+msgid "Show retained input"
+msgstr "保留した入力を確認"
+
+msgid "Save retained input snapshot"
+msgstr "保留した入力を保存"
+
+msgid "Inspect saved input snapshot"
+msgstr "保存した入力を確認"
+
+msgid "Next retained input page"
+msgstr "保留した入力の次のページ"
+
+msgid "Retry conversion for new input"
+msgstr "次の入力から変換を再開"
+
+msgid "Retained input limit reached; new keys pass through without conversion"
+msgstr "保留できる入力が上限に達しました。以降のキーは変換せずにアプリに渡します。"
+
+msgid "Accepted input is retained; new keys pass through without conversion. Inspect or save retained input; retry conversion explicitly"
+msgstr "変換を中断しました。受け付け済みの入力は保留し、以降のキーはそのままアプリに渡します。必要な入力を確認・保存し、Mozkey メニューで「次の入力から変換を再開」を選んでください。"
+
+msgid "Conversion unavailable; unsent keys continue without conversion. Retry conversion explicitly"
+msgstr "変換を利用できません。未送信のキーはそのままアプリに渡します。再開するには「次の入力から変換を再開」を選んでください。"
+
+msgid "No retained input to save"
+msgstr "保存する保留入力はありません。"
+
+msgid "Input snapshot save could not be confirmed; retained input remains in memory"
+msgstr "保存を確認できませんでした。保留した入力はメモリに残っています。"
+
+msgid "Input snapshot saved; automatic replay is disabled"
+msgstr "保留した入力を保存しました。入力が自動で再送されることはありません。"
+
+msgid "Input snapshot saved; the saved input list could not be updated"
+msgstr "保留した入力を保存しましたが、保存済み入力の一覧を更新できませんでした。"
+
+msgid "No readable input snapshot is available"
+msgstr "読み込める保存済み入力はありません。"
+
+msgid "Input snapshot is unreadable; the saved file was preserved"
+msgstr "保存した入力を読み込めませんでした。ファイルはそのまま残っています。"
+
+msgid "Saved input for inspection only; delivery outcome may be uncertain"
+msgstr "保存した入力を表示しています。アプリに反映済みの内容が含まれる場合があります。"
+
+msgid "Retained input for inspection only; delivery outcome may be uncertain"
+msgstr "保留した入力を表示しています。アプリに反映済みの内容が含まれる場合があります。"
+
+msgid "Page"
+msgstr "ページ"
+
+msgid "Use Next retained input page to continue"
+msgstr "続きは「保留した入力の次のページ」で確認できます"
+
+msgid "End of retained input"
+msgstr "保留した入力はここまでです"
+
+msgid " [invalid UTF-8 data retained]"
+msgstr " ［UTF-8 として表示できないデータを保留しています］"
+
+msgid " [release "
+msgstr " [離す："
+
+msgid " [press "
+msgstr " [押す："
+
+msgid "\nRetained group "
+msgstr "\n保留入力グループ "
+
+msgid "\nReason: "
+msgstr "\n中断の理由："
+
+msgid "\nPreedit: "
+msgstr "\n未確定の文字："
+
+msgid "\nOutcome (may already have been applied): "
+msgstr "\n変換結果（アプリに反映済みの可能性があります）："
+
+msgid "\nDelivery (outcome uncertain):"
+msgstr "\nアプリに送った入力（反映結果は不明）："
+
+msgid "\nCompose prefix:"
+msgstr "\n文字を組み立てるための先行キー："
+
+msgid "\nPending input:"
+msgstr "\n処理待ちの入力："
+
+msgid "context-or-addon-destroyed"
+msgstr "入力欄またはアドオンが終了しました。"
+
+msgid "invalid-raw-fallback-input"
+msgstr "変換を介さずに渡せない入力を受け取りました。"
+
+msgid "input-too-large"
+msgstr "入力データがサイズの上限を超えました。"
+
+msgid "input-queue-full"
+msgstr "処理待ちの入力が上限に達しました。"
+
+msgid "initialization-raw-fallback"
+msgstr "変換の初期化に失敗し、キーを直接アプリに渡す状態になりました。"
+
+msgid "focus-or-epoch-changed"
+msgstr "入力先または入力の状態が変わりました。"
+
+msgid "physical-key-ledger-full"
+msgstr "押下状態を記録できるキーの数が上限に達しました。"
+
+msgid "compose-invalid"
+msgstr "組み合わせキーの入力を解釈できませんでした。"
+
+msgid "compose-prefix-full"
+msgstr "組み合わせキーの入力が長すぎます。"
+
+msgid "rpc-failed"
+msgstr "変換サーバーとの通信に失敗しました。"
+
+msgid "response-after-focus-change"
+msgstr "入力先が変わった後に変換結果が届きました。"
+
+msgid "delivery-interrupted"
+msgstr "アプリへの入力の反映が中断されました。"
+
+msgid "submission-rejected"
+msgstr "変換要求が受け付けられませんでした。"
+
+msgid "owner-shutdown"
+msgstr "入力処理を終了しました。"
+
+msgid "response-effect-guard"
+msgstr "変換結果を現在の入力欄に反映できるか確認できませんでした。"
+
+msgid "configuration-failed"
+msgstr "変換設定を取得できませんでした。"
+
+msgid "context-reset"
+msgstr "入力欄の状態がリセットされました。"
+
+msgid "focus-or-ime-switch"
+msgstr "入力欄または入力メソッドが切り替わりました。"

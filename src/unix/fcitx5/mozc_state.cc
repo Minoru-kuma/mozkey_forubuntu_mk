@@ -75,7 +75,7 @@ MozcState::~MozcState() {
 }
 void MozcState::Shutdown() {
   callbacks_.Invalidate(); ++epoch_;
-  if (pipeline_) pipeline_->Hold("owner-shutdown");
+  if (pipeline_) pipeline_->Hold(N_("owner-shutdown"));
   if (client_) client_->Cancel();
 }
 void MozcState::CancelCallbacks() { ++epoch_; callbacks_.Invalidate(); }
@@ -109,7 +109,7 @@ bool MozcState::EnsurePipeline() {
         if (frame) {
           const auto decision = mozc::fcitx5::PrepareResponse(*frame, epoch_, ic->surroundingText(),
               ic->capabilityFlags().test(CapabilityFlag::SurroundingText), &output);
-          if (decision == mozc::fcitx5::ResponseDecision::Hold) { pipeline_->Hold("response-effect-guard"); return false; }
+          if (decision == mozc::fcitx5::ResponseDecision::Hold) { pipeline_->Hold(N_("response-effect-guard")); return false; }
           if (decision == mozc::fcitx5::ResponseDecision::SkipUI) return true;
         }
         auto valid = DeliveryValid();
@@ -162,7 +162,7 @@ void MozcState::UpdatePreeditMethod() {
     if (!ok || !output.has_config()) {
       const bool fallback = pipeline_->BeginUnsentFallback();
       if (weak.expired() || !watch.isValid()) return;
-      if (!fallback) pipeline_->Hold("configuration-failed");
+      if (!fallback) pipeline_->Hold(N_("configuration-failed"));
       if (weak.expired() || !watch.isValid()) return;
       ShowRetained();
       return;
@@ -242,7 +242,7 @@ void MozcState::SelectCandidate(int id) {
 void MozcState::Reset() {
   CancelCallbacks();
   ++pipeline_generation_;
-  if (pipeline_) pipeline_->Hold("context-reset");
+  if (pipeline_) pipeline_->Hold(N_("context-reset"));
   // Old input remains process-owned; reset never replays or silently clears it.
   pipeline_.reset(); retained_.reset(); client_.reset(); handler_->Clear();
   preedit_ = Text(); ic_->inputPanel().reset();
@@ -278,7 +278,7 @@ void MozcState::FocusIn() {
 }
 void MozcState::FocusOut(const InputContextEvent&) {
   CancelCallbacks();
-  if (pipeline_) pipeline_->Hold("focus-or-ime-switch");
+  if (pipeline_) pipeline_->Hold(N_("focus-or-ime-switch"));
   if (retained_ && retained_->pending.empty() && retained_->composing.empty() &&
       retained_->preedit.empty() && !retained_->delivering && !retained_->outcome) {
     pipeline_.reset(); retained_.reset(); client_.reset();

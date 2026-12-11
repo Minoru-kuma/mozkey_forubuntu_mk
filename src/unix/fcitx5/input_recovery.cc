@@ -7,6 +7,7 @@
 #include <string_view>
 #include <utility>
 #include "unix/fcitx5/input_recovery.pb.h"
+#include "unix/fcitx5/i18nwrapper.h"
 
 namespace mozc::fcitx5 {
 namespace {
@@ -130,7 +131,7 @@ InputRecovery::InspectionPage InputRecovery::InspectPage(
   bool full = false;
   auto append = [&](std::string_view value) {
     if (full) return;
-    if (!fcitx::utf8::validate(value)) value = " [invalid UTF-8 data retained]";
+    if (!fcitx::utf8::validate(value)) value = _(" [invalid UTF-8 data retained]");
     const size_t start = position;
     position += value.size();
     if (position <= offset) return;
@@ -147,7 +148,7 @@ InputRecovery::InspectionPage InputRecovery::InspectPage(
   };
   auto frame = [&](const InputFrame& item) {
     if (full) return;
-    append(item.release ? " [release " : " [press ");
+    append(item.release ? _(" [release ") : _(" [press "));
     append(item.raw.toString()); append("]");
     if (!item.composed_text.empty()) { append(" "); append(item.composed_text); }
   };
@@ -155,19 +156,19 @@ InputRecovery::InspectionPage InputRecovery::InspectPage(
   for (const auto& record : records) {
     if (full) break;
     if (!record) continue;
-    append("\nRetained group "); append(std::to_string(++group));
-    append("\nReason: "); append(record->reason);
-    append("\nPreedit: "); append(record->preedit);
+    append(_("\nRetained group ")); append(std::to_string(++group));
+    append(_("\nReason: ")); if (!record->reason.empty()) append(_(record->reason));
+    append(_("\nPreedit: ")); append(record->preedit);
     if (record->outcome && record->outcome->has_result()) {
-      append("\nOutcome (may already have been applied): ");
+      append(_("\nOutcome (may already have been applied): "));
       append(record->outcome->result().value());
     }
     if (record->delivering) {
-      append("\nDelivery (outcome uncertain):"); frame(*record->delivering);
+      append(_("\nDelivery (outcome uncertain):")); frame(*record->delivering);
     }
-    if (!record->composing.empty()) append("\nCompose prefix:");
+    if (!record->composing.empty()) append(_("\nCompose prefix:"));
     for (const auto& item : record->composing) frame(item);
-    if (!record->pending.empty()) append("\nPending input:");
+    if (!record->pending.empty()) append(_("\nPending input:"));
     for (const auto& item : record->pending) frame(item);
   }
   return page;

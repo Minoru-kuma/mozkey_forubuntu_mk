@@ -76,7 +76,8 @@ dataset. No external renderer or AI service is included in this snapshot.
 
 Source provenance and licenses are in `ORIGIN.json`, `UPSTREAM-LICENSE`,
 `COPYING.LGPL-2.0` and `COPYING.GPL-2.0`; original notices remain in the files.
-Translations are not shipped yet. The gettext domain is `fcitx5-mozkey` and
-source strings are the fallback. Future catalog extraction must use this
-domain (including `_`/`N_` markers) and install under `share/locale`; catalogs
-for `fcitx5-mozc` must not be reused under the old domain.
+The Japanese Fcitx5 catalog is in `po/ja.po`. Staging requires GNU gettext
+(`msgfmt`) and installs the compiled catalog in
+`usr/share/locale/ja/LC_MESSAGES/fcitx5-mozkey.mo`. The source messages are
+the fallback for untranslated locales. Recovery snapshots store the original
+reason codes. Only their displayed descriptions are localized.

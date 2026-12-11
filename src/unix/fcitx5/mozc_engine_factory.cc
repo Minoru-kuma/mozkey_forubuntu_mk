@@ -18,6 +18,7 @@
  */
 #include <fcitx-utils/fs.h>
 #include <fcitx-utils/misc.h>
+#include <fcitx-utils/standardpaths.h>
 #include <fcitx-utils/stringutils.h>
 #include <fcitx/addonfactory.h>
 #include <fcitx/addonmanager.h>
@@ -37,6 +38,7 @@ class MozcEngineFactory : public AddonFactory {
  public:
   AddonInstance* create(AddonManager* manager) override {
     if (!manager || !manager->instance()) return nullptr;
+    registerDomain(FCITX_GETTEXT_DOMAIN, StandardPaths::fcitxPath("localedir"));
     return new MozcEngine(manager->instance());
   }
 };

@@ -113,6 +113,11 @@ def stage(checkout, binary_root, output):
     }
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='mozkey-stage-', dir=output.parent) as temporary:
+        catalog = Path(temporary) / 'fcitx5-mozkey.mo'
+        subprocess.run(['msgfmt', '--check', '-o', str(catalog),
+                        str(frontend / 'po/ja.po')], check=True)
+        mappings['usr/share/locale/ja/LC_MESSAGES/fcitx5-mozkey.mo'] = catalog
+        mappings['usr/share/doc/mozkey/frontend-source/po/ja.po'] = frontend / 'po/ja.po'
         tree = Path(temporary) / 'tree'
         tree.mkdir()
         for relative, source in sorted(mappings.items()):
